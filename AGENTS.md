@@ -3,10 +3,10 @@
 > Lean project guide (<50 lines). Keep detailed SOPs in modular skills (`shijuan-*`).
 
 ## Architecture
-- `app/src/main/java/com/storm/shijuan/data/`: Sources (`BookRepo`, `Comic`, `Fanqie*`, `QqReading`, `BuiltinSourceVault`), storage (`Store`, `ShijuanBackup`, `CloudSync`, `ShelfUpdateManager`), TTS (`TtsPlayer`, `Mobei*`).
-- `app/src/main/java/com/storm/shijuan/ui/`: Compose UI (`ShelfScreen`, `DetailScreen`, `ReaderScreen`, `ComicScreens`, `SettingsScreen`, `CloudSyncScreen`, `Components`, `Theme`, `MiuixComponents`, `PrismComponents`).
-- `app/src/main/java/com/storm/shijuan/widget/`: App widgets (reading calendar & heatmap).
-- `app/src/test/java/com/storm/shijuan/`: JVM unit & live source verification tests.
+- `app/src/main/kotlin/com/storm/shijuan/data/`: Subpackages `core`, `model`, `network`, `notes`, `source/{novel,comic}`, `storage`, `sync`, `tts` (Manifest services stay at `data/` root).
+- `app/src/main/kotlin/com/storm/shijuan/ui/`: Subpackages `comic`, `components`, `notes`, `reader`, `settings`, `shelf`, `sources`, `theme` (`ShijuanApp` stays at `ui/` root).
+- `app/src/main/kotlin/com/storm/shijuan/widget/`: App widgets (reading calendar & heatmap).
+- `app/src/test/kotlin/com/storm/shijuan/`: JVM unit & live source verification tests.
 
 ## Verification Commands
 - Compile & unit tests (must have 0 Kotlin warnings):
