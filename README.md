@@ -101,6 +101,9 @@ cd slim
 - [mobei-tts](https://github.com/stormsnow2233/mobei-tts) — 拾卷配套离线神经语音引擎与轻量化脚本
 - [OkHttp](https://square.github.io/okhttp/) / [Coil](https://coil-kt.github.io/coil/) / [Jsoup](https://jsoup.org/) / [Apache Commons Compress](https://commons.apache.org/proper/commons-compress/) — 网络、图像、HTML 解析与语音包解压
 - [FlClash](https://github.com/chen08209/FlClash) — Prism 卡片层次、弹簧动效与抽屉视觉参考
+- [Obsidian](https://obsidian.md/) — 阅读笔记 Vault 知识库同步与 Markdown 导出生态
+- [静读天下 (Moon+ Reader)](https://www.moondownload.com/) — 云同步设置项与进书进度同步交互参考
+- [MewX LightNovelLibrary](https://github.com/MewX/light-novel-library_Wenku8_Android) — 轻小说文库中继加速架构思路参考
 
 ## 开源协议与版权声明
 

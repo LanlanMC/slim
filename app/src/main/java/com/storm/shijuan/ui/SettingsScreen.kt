@@ -1301,6 +1301,9 @@ fun AboutScreen(
                     Triple("Coil", "Compose 异步图片加载库", "https://github.com/coil-kt/coil"),
                     Triple("Jetpack Compose", "Google 声明式 UI 框架", "https://github.com/androidx/androidx"),
                     Triple("EhViewer", "下载页交互与悬浮操作参考", "https://github.com/FooIbar/EhViewer"),
+                    Triple("Obsidian", "阅读笔记 Vault 知识库同步与 Markdown 导出生态", "https://obsidian.md"),
+                    Triple("静读天下 (Moon+ Reader)", "云同步设置项与进书进度同步交互参考", "https://www.moondownload.com/"),
+                    Triple("MewX LightNovelLibrary", "轻小说文库中继加速架构思路参考", "https://github.com/MewX/light-novel-library_Wenku8_Android"),
                 )
                 thanksList.forEachIndexed { index, (name, desc, url) ->
                     if (index > 0) MiuixDivider(hasIcon = false)
