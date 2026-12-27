@@ -860,15 +860,33 @@ object BookRepo {
         if (src.id == QqReading.ID) return QqReading.detail(book)
         if (src.id == Fanqie.ID) return Fanqie.detail(book)
         if (isSfacg(src)) return SfacgApi.detail(book) ?: book
+        var curBook = book
+        if (src.id == "wenku8" && (curBook.intro.isBlank() || curBook.cover.isBlank())) {
+            val aid = Wenku8Direct.extractAid(curBook.url)
+            if (aid != null) {
+                val info = Wenku8Relay.fetchBookInfo(aid, storeRef)
+                if (info != null) {
+                    curBook = curBook.copy(
+                        name = curBook.name.ifBlank { info.name },
+                        author = curBook.author.ifBlank { info.author },
+                        cover = normalizeCover(src, curBook.cover.ifBlank { info.cover }, curBook.url),
+                        intro = curBook.intro.ifBlank { info.intro },
+                    )
+                    if (curBook.intro.isNotBlank() && curBook.cover.isNotBlank()) {
+                        return curBook
+                    }
+                }
+            }
+        }
         val base = ActiveBases[src.id] ?: src.base
-        val resp = Net.get(book.url, src.charset, base + "/", useCache = true)
-        if (!resp.ok) return book
+        val resp = Net.get(curBook.url, src.charset, base + "/", useCache = true)
+        if (!resp.ok) return curBook
         val doc = Rules.parse(resp.body)
         val d = src.detail
-        var name = book.name
-        var author = book.author
-        var cover = normalizeCover(src, book.cover, book.url)
-        var intro = book.intro
+        var name = curBook.name
+        var author = curBook.author
+        var cover = normalizeCover(src, curBook.cover, curBook.url)
+        var intro = curBook.intro
         if (d != null) {
             val root = doc
             if (d.name.isNotBlank()) Rules.extract(root, d.name, book.url).ifBlank { null }?.let { name = it }
@@ -1054,6 +1072,21 @@ object BookRepo {
         if (src.id == "wenku8") {
             val aid = Wenku8Direct.extractAid(book.url)
             if (aid != null) {
+                // 1. 本地已有整本磁盘缓存 -> 0ms 秒开
+                if (Wenku8Direct.hasLocalCache(aid)) {
+                    val localRes = Wenku8Direct.fetchAndUnpack(aid)
+                    if (localRes.isSuccess && localRes.getOrNull()?.chapters?.isNotEmpty() == true) {
+                        recordTocResult(src.id, ok = true)
+                        return localRes
+                    }
+                }
+                // 2. 优先走轻量级 wenku8-proxy v2.0 中继（~140ms / ~15KB JSON）
+                val relayRes = Wenku8Relay.fetchToc(aid, storeRef)
+                if (relayRes.isSuccess && relayRes.getOrNull()?.chapters?.isNotEmpty() == true) {
+                    recordTocResult(src.id, ok = true)
+                    return relayRes
+                }
+                // 3. 中继失败再回退整本直下解包
                 val directRes = Wenku8Direct.fetchAndUnpack(aid)
                 if (directRes.isSuccess && directRes.getOrNull()?.chapters?.isNotEmpty() == true) {
                     recordTocResult(src.id, ok = true)
@@ -1321,10 +1354,25 @@ object BookRepo {
         }
         DevLog.d("Chapter", "[${src.id}] 请求正文 ${chapter.name} url=${chapter.url}")
 
-        // 1.1 轻小说文库官方直解引擎：规避源站 403 与 Cloudflare 5秒盾
+        // 1.1 轻小说文库：优先命中已缓存内容 -> 轻量级中继单章拉取（~130ms）-> 整本直解兜底
         if (src.id == "wenku8") {
             val aid = Wenku8Direct.extractAid(chapter.url)
             if (aid != null) {
+                val cachedDirect = Wenku8Direct.getCachedChapterContent(aid, chapter)
+                if (!cachedDirect.isNullOrBlank()) {
+                    recordContentResult(src.id, ok = true)
+                    return Result.success(Content(chapter.name, cachedDirect, cachedDirect))
+                }
+                val aidCid = Wenku8Relay.extractAidAndCid(chapter.url)
+                if (aidCid != null) {
+                    val relayRes = Wenku8Relay.fetchChapter(aidCid.first, aidCid.second, chapter.name, storeRef)
+                    val relayContent = relayRes.getOrNull()
+                    if (relayRes.isSuccess && relayContent != null && relayContent.text.isNotBlank()) {
+                        NovelContentCache.put("wenku8", chapter.url, relayContent.text)
+                        recordContentResult(src.id, ok = true)
+                        return Result.success(relayContent)
+                    }
+                }
                 val directText = Wenku8Direct.getChapterContent(aid, chapter)
                 if (!directText.isNullOrBlank()) {
                     recordContentResult(src.id, ok = true)
@@ -1530,17 +1578,23 @@ object BookRepo {
         if (c != null && c.next.isNotBlank()) {
             var curDoc = doc
             var curUrl = chapter.url
+            val seenPages = HashSet<String>().apply { add(curUrl) }
             var guard = 0
             while (guard++ < 8) {
                 val nextEl = runCatching { curDoc.selectFirst(c.next) }.getOrNull() ?: break
                 val href = nextEl.attr("href")
                 if (href.isBlank()) break
                 val nextUrl = Rules.absUrl(curUrl, href)
+                if (!seenPages.add(nextUrl)) break
                 if (!NEXT_PAGE_URL_REGEX.containsMatchIn(nextUrl)) break
                 val r2 = Net.get(nextUrl, src.charset, base + "/", slow = isSlow, profile = src.requestProfile)
                 if (!r2.ok) break
                 val d2 = Rules.parse(r2.body)
-                val more = Rules.autoContent(d2)
+                val more = if (c.body.isNotBlank()) {
+                    Rules.extract(d2, c.body, nextUrl).ifBlank { Rules.autoContent(d2) }
+                } else {
+                    Rules.autoContent(d2)
+                }
                 if (more.isBlank()) break
                 html += more
                 curDoc = d2; curUrl = nextUrl

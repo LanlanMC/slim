@@ -234,6 +234,13 @@ object Wenku8Direct {
         return File(dir, "wenku8_raw_$aid.txt")
     }
 
+    /** 非阻塞检查该书是否已有本地持久化整本 TXT 缓存（避免触发 5MB 整本下载） */
+    fun hasLocalCache(aid: Int): Boolean {
+        val baseDir = cacheDir ?: File(".")
+        val f = File(File(baseDir, "wenku8_books"), "wenku8_raw_$aid.txt")
+        return f.exists() && f.length() > 1000
+    }
+
     private fun persistAndFinish(
         aid: Int,
         localFile: File,
@@ -377,12 +384,10 @@ object Wenku8Direct {
     }
 
     /**
-     * 获取某一章的正文（优先查内存、次查 NovelContentCache，若未解包则触发整本直下）
+     * 仅从内存、NovelContentCache 与已存在的本地磁盘整本缓存中读取章节正文，绝不触发全本网络下载。
      */
-    fun getChapterContent(aid: Int, chapter: Chapter): String? {
+    fun getCachedChapterContent(aid: Int, chapter: Chapter): String? {
         val nameKey = "${aid}_${normalizeName(chapter.name)}"
-        val isIllustChapter = chapter.name.contains("插图") || chapter.name.contains("插画") ||
-            chapter.name.contains("彩页") || chapter.name.contains("彩图")
 
         // 1. 按具体 URL 查询
         contentByUrlMap[chapter.url]?.let { if (it.isNotBlank()) return it }
@@ -392,7 +397,41 @@ object Wenku8Direct {
         contentByNameMap[nameKey]?.let { if (it.isNotBlank()) return it }
         contentByIndexMap["${aid}_${chapter.index}"]?.let { if (it.isNotBlank()) return it }
 
-        // 3. 内存与缓存均未命中 → 触发整本拉取解包（优先走本地持久化磁盘）
+        // 3. 若磁盘已有整本 TXT 缓存，零网络 I/O 解包并查找
+        if (hasLocalCache(aid)) {
+            val unpackRes = fetchAndUnpack(aid)
+            if (unpackRes.isSuccess) {
+                contentByUrlMap[chapter.url]?.let { if (it.isNotBlank()) return it }
+                contentByNameMap[nameKey]?.let { if (it.isNotBlank()) return it }
+                val found = unpackRes.getOrNull()?.chapters?.firstOrNull {
+                    normalizeName(it.name) == normalizeName(chapter.name) ||
+                        it.name.contains(chapter.name) ||
+                        chapter.name.contains(it.name)
+                }
+                if (found != null) {
+                    val matched = contentByUrlMap[found.url]
+                    if (!matched.isNullOrBlank()) {
+                        NovelContentCache.put("wenku8", chapter.url, matched)
+                        return matched
+                    }
+                }
+            }
+        }
+        return null
+    }
+
+    /**
+     * 获取某一章的正文（优先查内存、次查 NovelContentCache，若未解包则触发整本直下）
+     */
+    fun getChapterContent(aid: Int, chapter: Chapter): String? {
+        val nameKey = "${aid}_${normalizeName(chapter.name)}"
+        val isIllustChapter = chapter.name.contains("插图") || chapter.name.contains("插画") ||
+            chapter.name.contains("彩页") || chapter.name.contains("彩图")
+
+        // 1. 优先命中内存 / 缓存 / 本地已解包磁盘
+        getCachedChapterContent(aid, chapter)?.let { return it }
+
+        // 2. 内存与缓存均未命中 → 触发整本拉取解包
         val unpackRes = fetchAndUnpack(aid)
         if (unpackRes.isSuccess) {
             contentByUrlMap[chapter.url]?.let { if (it.isNotBlank()) return it }
