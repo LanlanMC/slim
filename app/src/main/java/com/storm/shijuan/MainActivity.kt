@@ -318,12 +318,6 @@ fun ShijuanApp(
                 android.widget.Toast.makeText(ctx, "云同步：$summary", android.widget.Toast.LENGTH_SHORT).show()
             }
         }
-        ShelfUpdateManager.syncPeriodicSchedule(ctx, store.isShelfUpdateCheckEnabled())
-        ShelfUpdateManager.autoCheckOnLaunch(ctx, store) { res ->
-            if (res.newlyNotified.isNotEmpty()) {
-                uiScope.launch { refreshShelf() }
-            }
-        }
     }
 
     LaunchedEffect(pendingDeepLink) {

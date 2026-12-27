@@ -35,17 +35,14 @@ import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.PhotoLibrary
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.*
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -62,8 +59,6 @@ import com.storm.shijuan.data.ImportType
 import com.storm.shijuan.data.LocalImporter
 import com.storm.shijuan.data.ReadingRecord
 import com.storm.shijuan.data.ShelfItem
-import com.storm.shijuan.data.ShelfUpdateManager
-import com.storm.shijuan.data.ShelfUpdateRecord
 import com.storm.shijuan.data.Store
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -76,7 +71,7 @@ import kotlinx.coroutines.withContext
  *  - 右下角浮动导入按钮（支持 EPUB、TXT、PDF）
  *  - 智能类型识别与选择弹窗
  */
-@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ShelfScreen(
     store: Store,
@@ -103,39 +98,6 @@ fun ShelfScreen(
     val isPrism = LocalAppThemeStyle.current == AppThemeStyle.Prism && !LocalEinkMode.current
     val isLiquidGlass = LocalLiquidGlassEnabled.current
     val finishedKeys = remember(store.finishedTick) { store.finishedKeys() }
-    val updateRecords = remember(store.shelfUpdateTick) { store.shelfUpdateRecords() }
-    val checkingUpdates = ShelfUpdateManager.isChecking
-    val isDarkShelfBg = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val updateGreenText = if (LocalEinkMode.current) {
-        MaterialTheme.colorScheme.onBackground
-    } else if (isDarkShelfBg) {
-        Color(0xFF4ADE80)
-    } else {
-        Color(0xFF15803D)
-    }
-
-    fun triggerUpdateCheck() {
-        if (checkingUpdates) return
-        if (offline) {
-            Toast.makeText(context, "当前处于离线模式，联网后可检查更新", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val appCtx = context.applicationContext
-        ShelfUpdateManager.launchManualCheck(appCtx, store) { res ->
-            val errCount = res.failedCount + res.timedOutCount
-            val msg = when {
-                res.newlyNotified.isNotEmpty() -> "发现 ${res.newlyNotified.size} 本作品更新了新章节"
-                res.totalUnreadBooks > 0 -> "当前有 ${res.totalUnreadBooks} 本作品有未看更新"
-                res.checkedCount == 0 && errCount > 0 -> "检查失败（$errCount 本书源异常或超时），已保留原更新状态"
-                res.checkedCount == 0 -> "书架暂无可检查更新的在线作品"
-                errCount > 0 -> "已检查 ${res.checkedCount} 本，另有 $errCount 本书源异常或超时"
-                else -> "书架作品均为最新"
-            }
-            android.os.Handler(android.os.Looper.getMainLooper()).post {
-                Toast.makeText(appCtx, msg, Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
 
     var pendingUri by remember { mutableStateOf<Uri?>(null) }
     var pendingDetection by remember { mutableStateOf<DetectionResult?>(null) }
@@ -346,24 +308,6 @@ fun ShelfScreen(
                                 )
                             }
                         }
-                        IconButton(
-                            onClick = { triggerUpdateCheck() },
-                            enabled = !checkingUpdates,
-                        ) {
-                            if (checkingUpdates) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            } else {
-                                Icon(
-                                    Icons.Rounded.Refresh,
-                                    contentDescription = "检查书架更新",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
                         if (store.isNoticeEnabled) {
                             val hasUnread = notices.firstOrNull()?.let { it.id != readNoticeId } == true
                             val pulseScale = if (isPrism && hasUnread) {
@@ -417,14 +361,9 @@ fun ShelfScreen(
                 }
             }
 
-            PullToRefreshBox(
-                isRefreshing = checkingUpdates,
-                onRefresh = { triggerUpdateCheck() },
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-            ) {
             LazyColumn(
                 state = shelfListState,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.weight(1f).fillMaxWidth(),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
             ) {
                 /* ════════════════ 看板娘随机表情互动区 ════════════════ */
@@ -436,12 +375,6 @@ fun ShelfScreen(
 
                 /* ════════════════ 上半部：小说书架 ════════════════ */
                 item(key = "novel_header") {
-                    val novelUpdatedCount = remember(shelf, updateRecords) {
-                        shelf.count {
-                            val r = updateRecords[ShelfUpdateRecord.keyOf(it.book.url, it.book.sourceId, isComic = false)]
-                            r != null && r.unreadCount > 0
-                        }
-                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -472,22 +405,6 @@ fun ShelfScreen(
                             fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        if (novelUpdatedCount > 0) {
-                            Spacer(Modifier.width(8.dp))
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(updateGreenText.copy(alpha = 0.14f))
-                                    .padding(horizontal = 7.dp, vertical = 2.dp),
-                            ) {
-                                Text(
-                                    "$novelUpdatedCount 本更新",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = updateGreenText,
-                                )
-                            }
-                        }
                         Spacer(Modifier.weight(1f))
                         TextButton(
                             onClick = onBrowseNovel,
@@ -630,10 +547,6 @@ fun ShelfScreen(
                                         .weight(1f)
                                         .prismStaggeredEnter(index = rowIdx * 3 + colIdx, maxAnimatedIndex = 8),
                                 ) {
-                                    val novelUpdateRec = updateRecords[
-                                        ShelfUpdateRecord.keyOf(item.book.url, item.book.sourceId, isComic = false)
-                                    ]
-                                    val novelUpdateBadge = novelUpdateRec?.badgeText().orEmpty()
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -650,7 +563,6 @@ fun ShelfScreen(
                                                 modifier = Modifier.fillMaxWidth().aspectRatio(0.72f),
                                                 corner = 9.dp,
                                                 finished = com.storm.shijuan.data.FinishedBookRecord.keyOf(item.book.url, false) in finishedKeys,
-                                                updatedBadgeText = novelUpdateBadge,
                                             )
                                             if (item.totalChapters > 0) {
                                                 val pct = ((item.chapterIndex + 1).toFloat() / item.totalChapters * 100)
@@ -683,15 +595,9 @@ fun ShelfScreen(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         Text(
-                                            text = if (novelUpdateBadge.isNotBlank()) {
-                                                novelUpdateRec?.latestChapterName?.takeIf { it.isNotBlank() }?.let { "最新：$it" }
-                                                    ?: novelUpdateBadge
-                                            } else {
-                                                item.chapterName.ifBlank { item.book.author.ifBlank { "未开始" } }
-                                            },
+                                            item.chapterName.ifBlank { item.book.author.ifBlank { "未开始" } },
                                             fontSize = 10.sp,
-                                            fontWeight = if (novelUpdateBadge.isNotBlank()) FontWeight.Medium else FontWeight.Normal,
-                                            color = if (novelUpdateBadge.isNotBlank()) updateGreenText else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -708,15 +614,6 @@ fun ShelfScreen(
                                                 onOpenNovel(item)
                                             },
                                         )
-                                        if (novelUpdateBadge.isNotBlank()) {
-                                            DropdownMenuItem(
-                                                text = { Text("标为已看更新") },
-                                                onClick = {
-                                                    menuForNovel = null
-                                                    store.markShelfUpdateSeen(item.book.url, item.book.sourceId, isComic = false)
-                                                },
-                                            )
-                                        }
                                         DropdownMenuItem(
                                             text = { Text("从书架移除", color = MaterialTheme.colorScheme.error) },
                                             onClick = {
@@ -745,12 +642,6 @@ fun ShelfScreen(
 
                 /* ════════════════ 下半部：漫画书架 ════════════════ */
                 item(key = "comic_header") {
-                    val comicUpdatedCount = remember(cleanComicShelf, updateRecords) {
-                        cleanComicShelf.count {
-                            val r = updateRecords[ShelfUpdateRecord.keyOf(it.url, it.sourceId, isComic = true)]
-                            r != null && r.unreadCount > 0
-                        }
-                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -781,22 +672,6 @@ fun ShelfScreen(
                             fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        if (comicUpdatedCount > 0) {
-                            Spacer(Modifier.width(8.dp))
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(updateGreenText.copy(alpha = 0.14f))
-                                    .padding(horizontal = 7.dp, vertical = 2.dp),
-                            ) {
-                                Text(
-                                    "$comicUpdatedCount 部更新",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = updateGreenText,
-                                )
-                            }
-                        }
                         Spacer(Modifier.weight(1f))
                         TextButton(
                             onClick = onBrowseComic,
@@ -914,10 +789,6 @@ fun ShelfScreen(
                                         .weight(1f)
                                         .prismStaggeredEnter(index = rowIdx * 3 + colIdx, maxAnimatedIndex = 8),
                                 ) {
-                                    val comicUpdateRec = updateRecords[
-                                        ShelfUpdateRecord.keyOf(c.url, c.sourceId, isComic = true)
-                                    ]
-                                    val comicUpdateBadge = comicUpdateRec?.badgeText().orEmpty()
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -934,13 +805,9 @@ fun ShelfScreen(
                                                 modifier = Modifier.fillMaxWidth().aspectRatio(0.72f),
                                                 corner = 9.dp,
                                                 finished = com.storm.shijuan.data.FinishedBookRecord.keyOf(c.url, true) in finishedKeys,
-                                                updatedBadgeText = comicUpdateBadge,
                                             )
                                             val comicRec = comicRecords.firstOrNull { it.comic.url == c.url }
-                                            val totalCh = maxOf(
-                                                ComicDownloader.localChapters(c).size,
-                                                comicUpdateRec?.latestCount ?: 0,
-                                            )
+                                            val totalCh = ComicDownloader.localChapters(c).size
                                             if (comicRec != null && totalCh > 0) {
                                                 val pct = ((comicRec.chapterIndex + 1).toFloat() / totalCh * 100)
                                                     .toInt().coerceIn(0, 100)
@@ -972,15 +839,9 @@ fun ShelfScreen(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         Text(
-                                            text = if (comicUpdateBadge.isNotBlank()) {
-                                                comicUpdateRec?.latestChapterName?.takeIf { it.isNotBlank() }?.let { "最新：$it" }
-                                                    ?: comicUpdateBadge
-                                            } else {
-                                                c.sourceName
-                                            },
+                                            c.sourceName,
                                             fontSize = 10.sp,
-                                            fontWeight = if (comicUpdateBadge.isNotBlank()) FontWeight.Medium else FontWeight.Normal,
-                                            color = if (comicUpdateBadge.isNotBlank()) updateGreenText else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -997,15 +858,6 @@ fun ShelfScreen(
                                                 onOpenComic(c)
                                             },
                                         )
-                                        if (comicUpdateBadge.isNotBlank()) {
-                                            DropdownMenuItem(
-                                                text = { Text("标为已看更新") },
-                                                onClick = {
-                                                    menuForComic = null
-                                                    store.markShelfUpdateSeen(c.url, c.sourceId, isComic = true)
-                                                },
-                                            )
-                                        }
                                         DropdownMenuItem(
                                             text = { Text("从书架移除", color = MaterialTheme.colorScheme.error) },
                                             onClick = {
@@ -1027,7 +879,6 @@ fun ShelfScreen(
                 item(key = "bottom_space") {
                     Spacer(Modifier.height(84.dp))
                 }
-            }
             }
         }
 

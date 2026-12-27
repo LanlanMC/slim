@@ -123,7 +123,6 @@ fun DetailScreen(
             error = ""
             withContext(Dispatchers.IO) {
                 if (force) Net.clearPageCache()
-                val prevLocalCount = store.loadToc(full.url).size
                 var currentBook = full
                 var success = false
                 var lastError = ""
@@ -168,26 +167,7 @@ fun DetailScreen(
                                     author = currentBook.author.ifBlank { tocRes.getOrNull()?.author.orEmpty() },
                                 )
                                 store.rememberBook(currentBook)
-                                if (store.inShelf(currentBook)) {
-                                    val sItem = store.shelf().firstOrNull {
-                                        it.book.url == currentBook.url && it.book.sourceId == currentBook.sourceId
-                                    }
-                                    val readCnt = if (sItem != null && (sItem.lastReadAt > 0L || sItem.chapterIndex > 0 || sItem.progress > 0f)) {
-                                        sItem.chapterIndex + 1
-                                    } else 0
-                                    ShelfUpdateManager.onDetailChaptersLoaded(
-                                        store = store,
-                                        isComic = false,
-                                        sourceId = currentBook.sourceId,
-                                        url = currentBook.url,
-                                        name = currentBook.name,
-                                        knownLocalCount = maxOf(prevLocalCount, sItem?.totalChapters ?: 0),
-                                        currentReadCount = readCnt,
-                                        remoteCount = chs.size,
-                                        latestChapterName = chs.lastOrNull()?.name.orEmpty(),
-                                    )
-                                    CoverCache.ensureCached(ctx, currentBook.cover)
-                                }
+                                if (store.inShelf(currentBook)) CoverCache.ensureCached(ctx, currentBook.cover)
                                 full = currentBook
                                 success = true
                                 break
@@ -511,10 +491,6 @@ fun DetailScreen(
                 }
 
                 val headerContent: @Composable () -> Unit = {
-                    val novelUpdateRec = remember(full.url, full.sourceId, inShelf, store.shelfUpdateTick) {
-                        if (inShelf) store.shelfUpdateForNovel(full) else null
-                    }
-                    val novelUpdateBadge = novelUpdateRec?.badgeText().orEmpty()
                     Column(Modifier.fillMaxWidth()) {
                         Row(Modifier.padding(horizontal = 20.dp)) {
                             BookCover(
@@ -525,7 +501,6 @@ fun DetailScreen(
                                     .prismStaggeredEnter(index = 0, offsetY = 14.dp),
                                 corner = 10.dp,
                                 finished = finishedRec != null,
-                                updatedBadgeText = novelUpdateBadge,
                             )
                             Spacer(Modifier.width(16.dp))
                             Column(
@@ -661,17 +636,6 @@ fun DetailScreen(
                                     inShelf = true
                                     val snapshot = full
                                     val tocSnapshot = toc
-                                    if (tocSnapshot.isNotEmpty()) {
-                                        ShelfUpdateManager.recordBaseline(
-                                            store = store,
-                                            isComic = false,
-                                            sourceId = snapshot.sourceId,
-                                            url = snapshot.url,
-                                            name = snapshot.name,
-                                            totalChapters = tocSnapshot.size,
-                                            latestChapterName = tocSnapshot.lastOrNull()?.name.orEmpty(),
-                                        )
-                                    }
                                     scope.launch(Dispatchers.IO) {
                                         if (tocSnapshot.isNotEmpty()) store.saveToc(snapshot.url, tocSnapshot)
                                         CoverCache.ensureCached(ctx, snapshot.cover)

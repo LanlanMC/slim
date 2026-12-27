@@ -74,7 +74,6 @@ import com.storm.shijuan.data.STATE_DONE
 import com.storm.shijuan.data.STATE_ERROR
 import com.storm.shijuan.data.STATE_PAUSED
 import com.storm.shijuan.data.STATE_RUNNING
-import com.storm.shijuan.data.ShelfUpdateManager
 import com.storm.shijuan.data.Store
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -834,18 +833,6 @@ fun ComicDetailScreen(
             if (c.isNotEmpty()) {
                 chapters = c
                 if (store.inComicShelf(d)) {
-                    val rec = store.comicRecordOf(d) ?: store.comicRecordOf(comic)
-                    ShelfUpdateManager.onDetailChaptersLoaded(
-                        store = store,
-                        isComic = true,
-                        sourceId = d.sourceId,
-                        url = d.url,
-                        name = d.name,
-                        knownLocalCount = local.size,
-                        currentReadCount = rec?.let { it.chapterIndex + 1 } ?: 0,
-                        remoteCount = c.size,
-                        latestChapterName = c.lastOrNull()?.name.orEmpty(),
-                    )
                     withContext(Dispatchers.IO) {
                         ComicDownloader.saveChapters(d, c)
                         CoverCache.ensureCached(ctx, d.cover)
@@ -974,9 +961,6 @@ fun ComicDetailScreen(
             }
             item {
                 val inShelf = remember(full.url, shelfTick) { store.inComicShelf(full) }
-                val comicUpdateBadge = remember(full.url, full.sourceId, inShelf, store.shelfUpdateTick) {
-                    if (inShelf) store.shelfUpdateForComic(full)?.badgeText().orEmpty() else ""
-                }
                 Row(Modifier.padding(horizontal = 18.dp)) {
                     BookCover(
                         cover = full.cover,
@@ -987,7 +971,6 @@ fun ComicDetailScreen(
                             .offset(y = (-46).dp),
                         corner = 12.dp,
                         finished = finishedComicRec != null,
-                        updatedBadgeText = comicUpdateBadge,
                     )
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f).padding(top = 6.dp)) {
@@ -1056,17 +1039,6 @@ fun ComicDetailScreen(
                                             store.addComicToShelf(full)
                                             val snapshot = full
                                             val chSnapshot = chapters
-                                            if (chSnapshot.isNotEmpty()) {
-                                                ShelfUpdateManager.recordBaseline(
-                                                    store = store,
-                                                    isComic = true,
-                                                    sourceId = snapshot.sourceId,
-                                                    url = snapshot.url,
-                                                    name = snapshot.name,
-                                                    totalChapters = chSnapshot.size,
-                                                    latestChapterName = chSnapshot.lastOrNull()?.name.orEmpty(),
-                                                )
-                                            }
                                             scope.launch(Dispatchers.IO) {
                                                 if (chSnapshot.isNotEmpty()) {
                                                     ComicDownloader.saveChapters(snapshot, chSnapshot)
