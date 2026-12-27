@@ -1,5 +1,11 @@
 import java.util.Properties
-import java.io.FileInputStream
+
+val localProps = Properties().apply {
+    val lpFile = rootProject.file("local.properties")
+    if (lpFile.exists()) {
+        lpFile.inputStream().use { stream -> this.load(stream) }
+    }
+}
 
 plugins {
     id("com.android.application")
@@ -22,12 +28,6 @@ android {
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
-        val localProps = Properties().apply {
-            val lpFile = rootProject.file("local.properties")
-            if (lpFile.exists()) {
-                lpFile.inputStream().use { stream -> this.load(stream) }
-            }
-        }
         val healthReportUrl = (System.getenv("HEALTH_REPORT_URL")
             ?: project.findProperty("HEALTH_REPORT_URL")?.toString()
             ?: localProps.getProperty("HEALTH_REPORT_URL")
@@ -42,12 +42,6 @@ android {
 
     signingConfigs {
         create("release") {
-            val localProps = Properties().apply {
-                val lpFile = rootProject.file("local.properties")
-                if (lpFile.exists()) {
-                    lpFile.inputStream().use { stream -> this.load(stream) }
-                }
-            }
             val keyPath = System.getenv("KEYSTORE_PATH")
                 ?: project.findProperty("KEYSTORE_PATH")?.toString()
                 ?: localProps.getProperty("KEYSTORE_PATH")
@@ -138,7 +132,6 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
-    implementation("androidx.navigation:navigation-compose:2.8.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jsoup:jsoup:1.18.1")
     implementation("io.coil-kt:coil-compose:2.7.0")
